@@ -1,145 +1,28 @@
-#!/usr/bin/env python3
-# اقتصاد برتر - XAUS single-endpoint market report
-# Runs once per invocation; GitHub Actions schedules it every 30 minutes.
 
-import os
-import sys
-import logging
-from datetime import datetime, timezone
+name: Eghtesad Bartar Market Report
 
-import requests
-from dotenv import load_dotenv
+'on':
+  workflow_dispatch:
+  schedule:
+    - cron: '0,30 * * * *'
 
-load_dotenv()
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-CHANNEL_ID = os.getenv("CHANNEL_ID", "@ZINALDINI5016").strip()
-HTTP_TIMEOUT = 25
-XAUS_URL = "https://xaus.com/api/v1/spot?compact=1"
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
+      - name: Install requirements
+        run: pip install -r requirements.txt
 
-def fmt_price(value, digits=2):
-    return f"{value:,.{digits}f}"
-
-
-def parse_time(value):
-    if not value:
-        return None
-    try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-
-
-def get_market_data():
-    """Fetch gold and bitcoin from the same XAUS spot API endpoint."""
-    response = requests.get(
-        XAUS_URL,
-        headers={"Accept": "application/json", "Cache-Control": "no-cache"},
-        timeout=HTTP_TIMEOUT,
-    )
-    response.raise_for_status()
-    payload = response.json()
-
-    gold_price = payload.get("spot_usd_oz")
-    if gold_price is None:
-        gold_price = (payload.get("xau") or {}).get("price")
-
-    btc_price = payload.get("btc_usd")
-    state = payload.get("data_state") or {}
-
-    # Do not publish gold when XAUS marks its quote stale/unavailable.
-    gold_fresh = (
-        gold_price is not None
-        and payload.get("stale") is not True
-        and state.get("status") == "fresh"
-    )
-
-    # Bitcoin has its own upstream freshness flag in XAUS.
-    btc_fresh = btc_price is not None and payload.get("token_stale") is not True
-
-    updated_at = payload.get("updated_at")
-    gold_as_of = payload.get("price_as_of") or state.get("as_of")
-
-    return {
-        "gold": float(gold_price) if gold_fresh else None,
-        "btc": float(btc_price) if btc_fresh else None,
-        "updated_at": updated_at,
-        "gold_as_of": gold_as_of,
-        "gold_state": state.get("status", "unknown"),
-        "gold_age": state.get("age_seconds"),
-        "btc_stale": payload.get("token_stale") is True,
-    }
-
-
-def build_message(data):
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    lines = [
-        "📊 <b>اقتصاد برتر | گزارش بازار</b>",
-        f"🕒 زمان دریافت گزارش: <code>{now}</code>",
-        "",
-        "🟡 <b>طلای جهانی | XAU/USD</b>",
-    ]
-
-    if data["gold"] is not None:
-        lines.append(f"• هر اونس: <b>${fmt_price(data['gold'])}</b>")
-        if data["gold_as_of"]:
-            lines.append(f"• زمان قیمت اعلام‌شده: <code>{data['gold_as_of']}</code>")
-        if data["gold_age"] is not None:
-            lines.append(f"• سن داده هنگام پاسخ: {int(data['gold_age'])} ثانیه")
-    else:
-        lines.append("• قیمت منتشر نشد؛ منبع داده تازه و معتبر اعلام نکرد.")
-
-    lines.extend(["", "₿ <b>بیت‌کوین | BTC/USD</b>"])
-    if data["btc"] is not None:
-        lines.append(f"• قیمت: <b>${fmt_price(data['btc'], 2)}</b>")
-    else:
-        lines.append("• قیمت منتشر نشد؛ داده بیت‌کوین قدیمی یا در دسترس نبود.")
-
-    lines.extend([
-        "",
-        "منبع دریافت: <a href=\"https://xaus.com/api/\">XAUS API</a>",
-        "قیمت‌ها نرخ مرجع دلاری هستند و ممکن است با نرخ بروکر یا صرافی تفاوت داشته باشند.",
-        "© اقتصاد برتر",
-    ])
-    return "\n".join(lines)
-
-
-def send_telegram(message):
-    if not BOT_TOKEN:
-        raise RuntimeError("TELEGRAM_BOT_TOKEN تنظیم نشده است.")
-
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-    payload = {
-        "chat_id": CHANNEL_ID,
-        "text": message,
-        "parse_mode": "HTML",
-        "disable_web_page_preview": True,
-    }
-    response = requests.post(url, json=payload, timeout=HTTP_TIMEOUT)
-    response.raise_for_status()
-    result = response.json()
-    if not result.get("ok"):
-        raise RuntimeError(f"Telegram API error: {result}")
-
-
-def main():
-    if not BOT_TOKEN:
-        print("خطا: TELEGRAM_BOT_TOKEN در GitHub Secrets تنظیم نشده است.", file=sys.stderr)
-        sys.exit(2)
-
-    logging.info("Fetching XAUS spot data...")
-    data = get_market_data()
-
-    if data["gold"] is None and data["btc"] is None:
-        raise RuntimeError("XAUS قیمت تازه‌ای برای طلا یا بیت‌کوین ارائه نکرد؛ پیامی ارسال نشد.")
-
-    message = build_message(data)
-    logging.info("Sending report to %s", CHANNEL_ID)
-    send_telegram(message)
-    logging.info("Report sent.")
-
-
-if __name__ == "__main__":
-    main()
+      - name: Send market report
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHANNEL_ID: '@ZINALDINI5016'
+        run: python main.py

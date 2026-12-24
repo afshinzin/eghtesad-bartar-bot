@@ -99,7 +99,7 @@ def create_price_image(gold):
     now_utc = datetime.now(timezone.utc)
     now_iran = now_utc.astimezone(ZoneInfo("Asia/Tehran"))
 
-    plt.rcParams["font.family"] = "DejaVu Sans"
+    plt.rcParams["font.family"] = "Noto Naskh Arabic"
 
     fig = plt.figure(figsize=(12, 7), dpi=180)
     fig.patch.set_facecolor("#101827")

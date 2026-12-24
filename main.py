@@ -234,55 +234,80 @@ def send_telegram(message):
 
 
 
+
 def send_photo(image_path, caption):
     if not BOT_TOKEN:
         raise RuntimeError("TELEGRAM_BOT_TOKEN تنظیم نشده است.")
 
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto"
 
+    with open(image_path, "rb") as photo:
+        response = requests.post(
+            url,
+            data={
+                "chat_id": CHANNEL_ID,
+                "caption": caption,
+                "parse_mode": "HTML"
+            },
+            files={"photo": photo},
+            timeout=HTTP_TIMEOUT
+        )
+
     try:
-        with open(image_path, "rb") as photo:
-            response = requests.post(
-                url,
-                data={
-                    "chat_id": CHANNEL_ID,
-                    "caption": caption,
-                    "parse_mode": "HTML"
-                },
-                files={"photo": photo},
-                timeout=HTTP_TIMEOUT
-            )
+        result = response.json()
+    except ValueError:
+        result = {}
 
-        try:
-            result = response.json()
-        except ValueError:
-            result = {}
+    if response.status_code != 200 or not result.get("ok"):
+        error = result.get("description", response.text[:1000])
+        logging.error("Telegram sendPhoto failed: %s", error)
+        raise RuntimeError(f"Telegram error: {error}")
 
-        if response.status_code != 200 or not result.get("ok"):
-            error_description = result.get(
-                "description", response.text[:1000]
-            )
-            logging.error(
-                "Telegram sendPhoto failed: HTTP %s - %s",
-                response.status_code,
-                error_description
-            )
-            raise RuntimeError(
-                f"Telegram sendPhoto error: {error_description}"
-            )
+    sent = result.get("result", {})
+    chat = sent.get("chat", {})
 
-        sent = result.get("result", {})
-        chat = sent.get("chat", {})
+    print("TELEGRAM_RESPONSE:", response.status_code, flush=True)
+    print("TELEGRAM_MESSAGE_ID:", sent.get("message_id"), flush=True)
+    print("TELEGRAM_CHAT_ID:", chat.get("id"), flush=True)
+    print("TELEGRAM_CHAT_TITLE:", chat.get("title"), flush=True)
+    print("TELEGRAM_CHAT_USERNAME:", chat.get("username"), flush=True)
 
-        print("TELEGRAM_RESPONSE:", response.status_code, flush=True)
-        print("TELEGRAM_MESSAGE_ID:", sent.get("message_id"), flush=True)
-        print("TELEGRAM_CHAT_ID:", chat.get("id"), flush=True)
-        print("TELEGRAM_CHAT_TITLE:", chat.get("title"), flush=True)
-        print("TELEGRAM_CHAT_USERNAME:", chat.get("username"), flush=True)
+    logging.info("Telegram photo sent successfully.")
+    return result
 
-        logging.info("Telegram photo sent successfully.")
-        return result
 
-    except requests.RequestException:
-        logging.exception("Network error while sending photo.")
-        raise
+def main():
+    logging.info("Starting Eghtesad Bartar market report.")
+
+    if not BOT_TOKEN:
+        raise RuntimeError("TELEGRAM_BOT_TOKEN تنظیم نشده است.")
+
+    if not CHANNEL_ID:
+        raise RuntimeError("CHANNEL_ID تنظیم نشده است.")
+
+    market = get_market_data()
+    gold = market.get("gold_api")
+
+    if not gold:
+        raise RuntimeError("دریافت قیمت طلا از Gold-API ناموفق بود.")
+
+    logging.info("Gold price received: %s", gold["price"])
+
+    image_path = create_price_image(gold)
+    logging.info("Price image created: %s", image_path)
+
+    caption = (
+        "<b>اقتصاد برتر | گزارش بازار جهانی طلا</b>\n\n"
+        f"قیمت هر اونس طلا: <b>${gold['price']:,.2f}</b>\n"
+        f"آخرین زمان اعلام منبع: {gold['updated']}\n"
+        "منبع قیمت: Gold-API.com\n"
+        "نماد: XAU/USD"
+    )
+
+    send_photo(image_path, caption)
+
+    logging.info("Market report completed successfully.")
+
+
+if __name__ == "__main__":
+    main()

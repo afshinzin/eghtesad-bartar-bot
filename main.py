@@ -232,82 +232,47 @@ def send_telegram(message):
     return result
 
 
+
 def send_photo(image_path, caption):
     if not BOT_TOKEN:
         raise RuntimeError("TELEGRAM_BOT_TOKEN تنظیم نشده است.")
 
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto"
 
-    with open(image_path, "rb") as photo:
-        response = requests.post(
-            url,
-            data={
-                "chat_id": CHANNEL_ID,
-                "caption": caption,
-                "parse_mode": "HTML"
-            },
-            files={"photo": photo},
-            timeout=HTTP_TIMEOUT
-        )
+    try:
+        with open(image_path, "rb") as photo:
+            response = requests.post(
+                url,
+                data={
+                    "chat_id": CHANNEL_ID,
+                    "caption": caption,
+                    "parse_mode": "HTML"
+                },
+                files={"photo": photo},
+                timeout=HTTP_TIMEOUT
+            )
 
-    response.raise_for_status()
-    result = response.json()
+        try:
+            result = response.json()
+        except ValueError:
+            result = {}
 
-    if not result.get("ok"):
-        raise RuntimeError(f"Telegram photo error: {result}")
+        if response.status_code != 200 or not result.get("ok"):
+            error_description = result.get(
+                "description", response.text[:1000]
+            )
+            logging.error(
+                "Telegram sendPhoto failed: HTTP %s - %s",
+                response.status_code,
+                error_description
+            )
+            raise RuntimeError(
+                f"Telegram sendPhoto error: {error_description}"
+            )
 
-    return result
+        logging.info("Telegram photo sent successfully.")
+        return result
 
-
-def build_message(data):
-    gold = data.get("gold_api")
-
-    if not gold:
-        return (
-            "⚠️ <b>اقتصاد برتر</b>\n"
-            "دریافت قیمت انس جهانی ناموفق بود.\n"
-            "لطفاً در اجرای بعدی دوباره تلاش می‌کنیم."
-        )
-
-    now_iran = datetime.now(timezone.utc).astimezone(
-        ZoneInfo("Asia/Tehran")
-    )
-
-    return (
-        "🟡 <b>اقتصاد برتر | قیمت جهانی طلا</b>\n\n"
-        f"💰 قیمت هر اونس: <b>${fmt_price(gold['price'])}</b>\n"
-        "📌 نماد: <b>XAU/USD</b>\n"
-        f"🕒 زمان گزارش: <code>{now_iran:%Y/%m/%d %H:%M}</code>\n\n"
-        "منبع داده: Gold-API.com\n"
-        "© اقتصاد برتر\n"
-        "<i>این گزارش توصیه معاملاتی نیست.</i>"
-    )
-
-
-def main():
-    if not BOT_TOKEN:
-        print(
-            "خطا: TELEGRAM_BOT_TOKEN در GitHub Secrets تنظیم نشده است.",
-            file=sys.stderr
-        )
-        sys.exit(2)
-
-    logging.info("Getting XAU/USD price...")
-    data = get_market_data()
-
-    message = build_message(data)
-
-    if not data["gold_api"]:
-        send_telegram(message)
-        raise RuntimeError("قیمت طلا دریافت نشد؛ تصویر ارسال نشد.")
-
-    image_path = create_price_image(data["gold_api"])
-
-    logging.info("Sending branded gold image...")
-    send_photo(image_path, message)
-
-    logging.info("Report sent successfully.")
-
-
-if __name__ == "__main__":
-    main()
+    except requests.RequestException:
+        logging.exception("Network error while sending photo.")
+        raise

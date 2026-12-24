@@ -1,0 +1,37 @@
+
+name: Eghtesad Bartar News
+
+'on':
+  workflow_dispatch:
+  schedule:
+    - cron: '30 23,5,11,17 * * *'
+
+jobs:
+  news:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Restore news history
+        uses: actions/cache@v4
+        with:
+          path: news_seen.json
+          key: news-seen-${{ github.run_id }}
+          restore-keys: |
+            news-seen-
+
+      - name: Install requirements
+        run: pip install -r requirements.txt
+
+      - name: Publish news
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHANNEL_ID: '@ZINALDINI5016'
+        run: python news.py

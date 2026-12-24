@@ -1,4 +1,3 @@
-
 import os
 import html
 import logging
@@ -8,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from main import get_market_data, fmt_price
+from main import get_market_data
 from news import FEEDS, parse_feed, analyze_impact
 
 logging.basicConfig(level=logging.INFO)
@@ -16,6 +15,10 @@ logging.basicConfig(level=logging.INFO)
 TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 CHANNEL = os.getenv("CHANNEL_ID", "@ZINALDINI5016").strip()
 TIMEOUT = 20
+
+
+def fmt_price(value):
+    return f"{float(value):,.2f}"
 
 
 def get_recent_news():

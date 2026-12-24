@@ -1,0 +1,29 @@
+
+name: Eghtesad Bartar Weekly Report
+
+'on':
+  workflow_dispatch:
+  schedule:
+    - cron: '30 6 * * 5'
+
+jobs:
+  weekly:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install requirements
+        run: pip install -r requirements.txt
+
+      - name: Publish weekly report
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHANNEL_ID: '@ZINALDINI5016'
+        run: python weekly.py

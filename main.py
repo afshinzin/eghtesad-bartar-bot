@@ -270,9 +270,14 @@ def send_photo(image_path, caption):
                 f"Telegram sendPhoto error: {error_description}"
             )
 
-        logging.info("Telegram photo sent successfully.")
-        return result
+        sent = result.get("result", {})
+chat = sent.get("chat", {})
 
-    except requests.RequestException:
-        logging.exception("Network error while sending photo.")
-        raise
+print("TELEGRAM_RESPONSE:", response.status_code, flush=True)
+print("TELEGRAM_MESSAGE_ID:", sent.get("message_id"), flush=True)
+print("TELEGRAM_CHAT_ID:", chat.get("id"), flush=True)
+print("TELEGRAM_CHAT_TITLE:", chat.get("title"), flush=True)
+print("TELEGRAM_CHAT_USERNAME:", chat.get("username"), flush=True)
+
+logging.info("Telegram photo sent successfully.")
+return result

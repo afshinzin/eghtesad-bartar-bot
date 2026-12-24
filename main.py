@@ -7,16 +7,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 import requests
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-import matplotlib.patches as patches
-
-from matplotlib.font_manager import FontProperties
-
-import arabic_reshaper
-from bidi.algorithm import get_display
-
+from PIL import Image, ImageDraw, ImageFont, features
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -33,35 +24,27 @@ GOLD_API_URL = "https://api.gold-api.com/price/XAU"
 HTTP_TIMEOUT = 25
 IMAGE_FILE = "gold_report.png"
 
-# بارگذاری مستقیم فونت فارسی وزیرمتن
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 FONT_PATH = os.path.join(BASE_DIR, "Vazirmatn-Regular.ttf")
 
-if not os.path.exists(FONT_PATH):
-    raise FileNotFoundError(
-        f"Persian font not found: {FONT_PATH}"
+
+def load_persian_font(size):
+    if not os.path.exists(FONT_PATH):
+        raise FileNotFoundError(
+            f"Persian font not found: {FONT_PATH}"
+        )
+
+    if not features.check("raqm"):
+        raise RuntimeError(
+            "Pillow RAQM is unavailable. "
+            "Persian text rendering requires RAQM."
+        )
+
+    return ImageFont.truetype(
+        FONT_PATH,
+        size,
+        layout_engine=ImageFont.Layout.RAQM
     )
-
-PERSIAN_FONT = FontProperties(fname=FONT_PATH)
-
-
-def fa(text):
-    """اتصال حروف فارسی و تنظیم جهت راست به چپ"""
-    reshaped_text = arabic_reshaper.reshape(str(text))
-    return get_display(reshaped_text)
-
-
-def fmt_price(value, digits=2):
-    if value is None:
-        return "دریافت نشد"
-    return f"{value:,.{digits}f}"
-
-
-def pct_text(value):
-    if value is None:
-        return "ناموجود"
-    sign = "+" if value > 0 else ""
-    return f"{sign}{value:.2f}%"
 
 
 def get_gold_api():
@@ -73,10 +56,12 @@ def get_gold_api():
 
     data = response.json()
     price = float(data["price"])
-    updated = data.get("updatedAt") or data.get("updated_at")
 
-    if not updated:
-        updated = "زمان اعلام نشده"
+    updated = (
+        data.get("updatedAt")
+        or data.get("updated_at")
+        or "زمان اعلام نشده"
+    )
 
     return {
         "price": price,
@@ -98,12 +83,14 @@ def get_market_data():
         result["gold_api"] = get_gold_api()
     except Exception as error:
         logging.exception("Gold API request failed")
-        result["errors"].append(f"Gold-API: {error}")
+        result["errors"].append(str(error))
 
     return result
 
 
 def create_price_image(gold):
+    logging.info("Creating Persian image with Pillow RAQM.")
+
     price = gold["price"]
 
     now_utc = datetime.now(timezone.utc)
@@ -111,153 +98,159 @@ def create_price_image(gold):
         ZoneInfo("Asia/Tehran")
     )
 
-    fig = plt.figure(figsize=(12, 7), dpi=180)
-    fig.patch.set_facecolor("#101827")
+    width = 2160
+    height = 1260
 
-    ax = fig.add_axes([0, 0, 1, 1])
-    ax.set_xlim(0, 12)
-    ax.set_ylim(0, 7)
-    ax.axis("off")
-    ax.set_facecolor("#101827")
+    background = "#101827"
+    panel = "#172338"
+    gold_color = "#F4C45E"
+    border_color = "#D5A843"
+    light_text = "#C8D2E2"
 
-    # Background panels
-    ax.add_patch(
-        patches.FancyBboxPatch(
-            (0.35, 0.35), 11.3, 6.3,
-            boxstyle="round,pad=0.03,rounding_size=0.25",
-            facecolor="#172338",
-            edgecolor="#D5A843",
-            linewidth=2
-        )
+    image = Image.new(
+        "RGB",
+        (width, height),
+        background
     )
 
-    # Brand
-    ax.text(
-        6, 5.95, fa("اقتصاد برتر"),
-        color="#F4C45E",
-        fontsize=31,
-        ha="center",
-        fontproperties=PERSIAN_FONT,
-        fontweight="bold"
+    draw = ImageDraw.Draw(image)
+
+    # Main panel
+    draw.rounded_rectangle(
+        (63, 63, 2097, 1197),
+        radius=45,
+        fill=panel,
+        outline=border_color,
+        width=4
     )
 
-    ax.text(
-        6, 5.35, "GLOBAL GOLD MARKET",
-        color="#C8D2E2",
-        fontsize=13,
-        ha="center",
-        fontweight="bold"
+    # Fonts
+    brand_font = load_persian_font(78)
+    label_font = load_persian_font(43)
+    time_font = load_persian_font(33)
+
+    english_font = ImageFont.truetype(
+        FONT_PATH, 28
     )
 
-    ax.plot(
-        [1.2, 10.8], [5.05, 5.05],
-        color="#D5A843",
-        linewidth=1.5
+    price_font = ImageFont.truetype(
+        FONT_PATH, 98
+    )
+
+    small_font = ImageFont.truetype(
+        FONT_PATH, 25
+    )
+
+    # Brand - Persian RTL
+    draw.text(
+        (1080, 190),
+        "اقتصاد برتر",
+        font=brand_font,
+        fill=gold_color,
+        anchor="mm",
+        direction="rtl",
+        language="fa"
+    )
+
+    # English title
+    draw.text(
+        (1080, 297),
+        "GLOBAL GOLD MARKET",
+        font=english_font,
+        fill=light_text,
+        anchor="mm"
+    )
+
+    # Separator
+    draw.line(
+        (216, 351, 1944, 351),
+        fill=border_color,
+        width=3
     )
 
     # Instrument
-    ax.text(
-        6, 4.45, "XAU / USD",
-        color="white",
-        fontsize=24,
-        ha="center",
-        fontweight="bold"
+    draw.text(
+        (1080, 459),
+        "XAU / USD",
+        font=load_persian_font(64),
+        fill="white",
+        anchor="mm"
     )
 
-    ax.text(
-        6, 3.65, fa("قیمت هر اونس طلا"),
-        color="#C8D2E2",
-        fontsize=17,
-        ha="center",
-        fontproperties=PERSIAN_FONT
+    # Persian description
+    draw.text(
+        (1080, 603),
+        "قیمت هر اونس طلا",
+        font=label_font,
+        fill=light_text,
+        anchor="mm",
+        direction="rtl",
+        language="fa"
     )
 
     # Live price
-    ax.text(
-        6, 2.65, f"${price:,.2f}",
-        color="#F4C45E",
-        fontsize=39,
-        ha="center",
-        fontweight="bold"
+    draw.text(
+        (1080, 783),
+        f"${price:,.2f}",
+        font=price_font,
+        fill=gold_color,
+        anchor="mm"
     )
 
-    ax.plot(
-        [2.0, 10.0], [2.15, 2.15],
-        color="#34445C",
-        linewidth=1
+    # Separator
+    draw.line(
+        (360, 873, 1800, 873),
+        fill="#34445C",
+        width=2
     )
 
-    # Update time
-    ax.text(
-        6, 1.65,
-        fa("زمان تهیه: ") + now_iran.strftime(
-            "%Y/%m/%d  %H:%M"
-        ),
-        color="#E5EAF2",
-        fontsize=13,
-        ha="center",
-        fontproperties=PERSIAN_FONT
+    # Iran update time - Persian RTL
+    time_text = (
+        "زمان تهیه: "
+        + now_iran.strftime("%Y/%m/%d  %H:%M")
     )
 
-    ax.text(
-        6, 1.12,
+    draw.text(
+        (1080, 963),
+        time_text,
+        font=time_font,
+        fill="#E5EAF2",
+        anchor="mm",
+        direction="rtl",
+        language="fa"
+    )
+
+    # Data source
+    draw.text(
+        (1080, 1058),
         "Data: Gold-API.com",
-        color="#AAB6C8",
-        fontsize=10,
-        ha="center"
+        font=small_font,
+        fill="#AAB6C8",
+        anchor="mm"
     )
 
-    ax.text(
-        6, 0.65,
+    # Brand footer
+    draw.text(
+        (1080, 1143),
         "© EGHTESAD BARTAR",
-        color="#F4C45E",
-        fontsize=11,
-        ha="center",
-        fontweight="bold"
+        font=small_font,
+        fill=gold_color,
+        anchor="mm"
     )
 
-    output_path = os.path.join(BASE_DIR, IMAGE_FILE)
+    output_path = os.path.join(
+        BASE_DIR,
+        IMAGE_FILE
+    )
 
-    fig.savefig(
+    image.save(
         output_path,
-        dpi=180,
-        facecolor=fig.get_facecolor(),
-        bbox_inches="tight",
-        pad_inches=0.05
+        format="PNG"
     )
 
-    plt.close(fig)
+    logging.info("Persian image created successfully.")
 
     return output_path
-
-
-def send_telegram(message):
-    if not BOT_TOKEN:
-        raise RuntimeError(
-            "TELEGRAM_BOT_TOKEN تنظیم نشده است."
-        )
-
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-
-    response = requests.post(
-        url,
-        json={
-            "chat_id": CHANNEL_ID,
-            "text": message,
-            "parse_mode": "HTML",
-            "disable_web_page_preview": True
-        },
-        timeout=HTTP_TIMEOUT
-    )
-
-    response.raise_for_status()
-
-    result = response.json()
-
-    if not result.get("ok"):
-        raise RuntimeError(f"Telegram error: {result}")
-
-    return result
 
 
 def send_photo(image_path, caption):
@@ -266,7 +259,10 @@ def send_photo(image_path, caption):
             "TELEGRAM_BOT_TOKEN تنظیم نشده است."
         )
 
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto"
+    url = (
+        f"https://api.telegram.org/"
+        f"bot{BOT_TOKEN}/sendPhoto"
+    )
 
     with open(image_path, "rb") as photo:
         response = requests.post(
@@ -294,7 +290,9 @@ def send_photo(image_path, caption):
             "Telegram sendPhoto failed: %s",
             error
         )
-        raise RuntimeError(f"Telegram error: {error}")
+        raise RuntimeError(
+            f"Telegram error: {error}"
+        )
 
     sent = result.get("result", {})
     chat = sent.get("chat", {})
@@ -307,11 +305,6 @@ def send_photo(image_path, caption):
     print(
         "TELEGRAM_MESSAGE_ID:",
         sent.get("message_id"),
-        flush=True
-    )
-    print(
-        "TELEGRAM_CHAT_ID:",
-        chat.get("id"),
         flush=True
     )
     print(
